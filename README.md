@@ -35,6 +35,7 @@ For more details, please refer to the project page with **dataset exploration an
     - [🔨 Evaluation on PhyX](#-evaluation-on-phyx)
       - [VLMEvalKit (Official)](#vlmevalkit-official)
       - [Code in this repository](#code-in-this-repository)
+  - [Data provenance, license scope, and takedown](#data-provenance-license-scope-and-takedown)
   - [✅ Cite](#-cite)
   - [❤️ Contributors](#️-contributors)
 
@@ -176,6 +177,15 @@ We use DeepSeek-V3 as the LLM-based judger, and we add support for the official 
 Please set the `SiliconFlow_API_KEY` or `Deepseek_API` to use it.
 The former one would employ the DeepSeek-V3 provided by SiliconFlow, and the latter one would be for official servers.
 
+**LLM-judge protocol (`vlmeval/dataset/utils/phyx.py`).**
+- The extracted answer is first compared with the reference after case and whitespace normalization; an exact match is scored correct.
+- Otherwise the judge (DeepSeek-V3) receives the extracted prediction, the reference answer, and in-context examples (five for OE, four MC-specific ones for MC), and is asked to output 1 (match) or 0 (no match). Judge calls use temperature 0.
+- A reply counts as a decision only if it contains exactly one standalone `0` or `1`. The first decision is final, so a valid 0 cannot be replaced by a later 1.
+- Another call is made only after an API failure or an unparseable reply, for at most 5 attempts; if no attempt yields a decision, the example is scored incorrect.
+- For MC, an extracted option letter (A–D) that differs from the reference is scored incorrect without calling the judge.
+
+Changed on 2026-12-14: earlier versions scored any reply containing the character `1` as correct (so a reply containing both digits counted as correct), retried at temperatures 0, 0.5, 1.0, 1.5 and 2.0, and only trimmed and lowercased answers before the exact match.
+
 Alternatively, you can perform rule-based judgment, which is **free**.
 We carefully design rules to extract the answer from outputs and then compare it with the ground truth.
 
@@ -240,6 +250,54 @@ To add support for your models, you can refer to our commits:
 Please refer to [official guidance](https://github.com/open-compass/VLMEvalKit/blob/main/docs/zh-CN/Development.md#%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E6%96%B0%E7%9A%84%E6%A8%A1%E5%9E%8B) for more details.
 
 After evaluation, results will be saved in the `outputs` folder.
+
+## Data provenance, license scope, and takedown
+
+**Available item-level records.** Every item has the following in the released files:
+
+- a fixed question ID and the image;
+- the question text in the three text variants (Full-Text, Text-DeRedundancy, Text-Minimal);
+- the OE and MC versions, with the reference answer and options;
+- the physics domain and subfield;
+- the reasoning-type labels;
+- the GPT-4o caption used for caption-mediated evaluation.
+
+The fixed *testmini* IDs come from the released *testmini* files.
+
+Questions and images were collected from freely accessible online resources and textbooks. Annotators were told to follow the copyright and licensing terms of the original sources, and to exclude, without exception, content from sources that restrict reproduction or redistribution.
+
+**Acknowledged gaps.**
+
+- Public accessibility of a source does not by itself establish permission to redistribute it.
+- The released files do not record, item by item, the original source and the license or permission for each question and image.
+- The collection rules describe our source-selection safeguards. They should not be read as a claim that an individually documented redistribution authorization exists for every sample.
+
+**Scope of the license.**
+
+- The MIT license applies to our code and to our own annotations: question rewriting, OE/MC conversion, the three text variants, captions, and labels.
+- It does not override the rights or terms attached to third-party questions and images.
+- We do not claim ownership of those underlying materials, and we grant no permissions beyond the rights we hold.
+
+**Complaint, removal, and correction procedure.**
+
+1. **Channels.** Rights holders and users can submit a request in any of three ways:
+   - open an issue on this GitHub repository;
+   - open a discussion on the Hugging Face dataset page;
+   - for a request that should not be public, email the corresponding authors, Chaofan Tao and Ngai Wong (The University of Hong Kong), at `<CONTACT EMAIL>`.
+2. **Content of a request.** Identify the affected question ID(s), or the question text or image if the ID is unknown. State the nature of the concern:
+   - a rights claim;
+   - an error in a question, answer, option, label, or caption;
+   - a privacy concern.
+
+   A rights claim should also describe the right held and give contact information.
+3. **Acknowledgement and review.** We acknowledge each request within 7 days. For a rights claim, the affected items are withdrawn from the public release while the claim is reviewed.
+4. **Resolution.** Resolutions are completed within 30 days of acknowledgement:
+   - items whose redistribution cannot be confirmed are removed from the public release, or their third-party content is replaced by a reference to the original source;
+   - verified errors are corrected.
+5. **Versioning and changelog.**
+   - Every removal or correction is published as a new versioned release with a public changelog. The changelog lists the affected question IDs and the type of change.
+   - We no longer distribute earlier versions that contain removed items. Because GitHub and Hugging Face keep a version history, removing a file from the latest release is not enough: we also rewrite the history of this repository and of the Hugging Face dataset so that the affected files are no longer reachable, and on GitHub we ask GitHub Support to purge cached views.
+   - Evaluation results should state the dataset version. When items are removed from *testmini*, the changelog lists the affected IDs so that scores can be recomputed on the remaining items.
 
 ## ✅ Cite
 

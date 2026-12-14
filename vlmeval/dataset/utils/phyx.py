@@ -11,6 +11,37 @@ import ast
 
 FAIL_MSG = 'Failed to obtain answer via API.'
 
+# Judge calls are deterministic (temperature 0). Further attempts are made only
+# after an API failure or an unparseable reply, so a valid 0 is final.
+JUDGE_TEMPERATURE = 0
+JUDGE_RETRY = 5
+
+
+def normalize_answer(s):
+    """Case- and whitespace-normalized form used for exact matching."""
+    return ' '.join(str(s).split()).lower()
+
+
+# A standalone 0 or 1: not part of a longer number such as 10, 0.5 or 1.5.
+_JUDGEMENT_TOKEN = re.compile(r'(?<!\d)(?<!\d\.)[01](?!\d)(?!\.\d)')
+
+
+def parse_judgement(res):
+    """Return 1 or 0 if the judge reply contains exactly one decision, else None.
+
+    A reply containing both a standalone 0 and a standalone 1, or neither, is
+    unparseable and triggers another attempt.
+    """
+    if isinstance(res, (int, float)) and not isinstance(res, bool):
+        return int(res) if res in (0, 1) else None
+    tokens = set(_JUDGEMENT_TOKEN.findall(str(res)))
+    if tokens == {'1'}:
+        return 1
+    if tokens == {'0'}:
+        return 0
+    return None
+
+
 # ************** Answer Evaluation ****************
 
 
@@ -176,7 +207,6 @@ def extract_boxed_content(s):
 
 def PhyX_auxeval(model, line):
     log = ''
-    retry = 5
 
     gt_answer = str(line['answer'])
     prediction = line['prediction']
@@ -193,30 +223,31 @@ def PhyX_auxeval(model, line):
         prediction = tmp["extracted"]
 
     # judge via LLM
-    if gt_answer.strip().lower() == prediction.strip().lower():
+    if normalize_answer(gt_answer) == normalize_answer(prediction):
         return dict(log="Matched at string level", res=1, extracted=prediction)
 
     prompt = build_phyx_gpt4_prompt(line, prediction)
-    for i in range(retry):
-        res = model.generate(prompt, temperature=i * 0.5)
+    for i in range(JUDGE_RETRY):
+        res = model.generate(prompt, temperature=JUDGE_TEMPERATURE)
         if FAIL_MSG in res:
             log += f'Try {i}: answer and prediction are {gt_answer} and {prediction}, failed to compare.\n'
+            continue
+        judgement = parse_judgement(res)
+        if judgement is None:
+            log += f'Try {i}: unparseable judge reply {res!r}.\n'
+            continue
+        log += 'Compared at semantic level. '
+        if judgement == 1:
+            log += "Semantic equal via LLM."
         else:
-            log += 'Compared at semantic level. '
-            # print(res)
-            if "1" in res or 1 == res:
-                log += "Semantic equal via LLM."
-                return dict(log=log, res=1, extracted=prediction)
-            elif "0" in res or 0 == res:
-                log += "LLM judgement {}".format(res)
-                return dict(log=log, res=0, extracted=prediction)
-    log += 'All 5 retries failed.\n'
+            log += "LLM judgement {}".format(res)
+        return dict(log=log, res=judgement, extracted=prediction)
+    log += f'All {JUDGE_RETRY} attempts failed.\n'
     return dict(log=log, res=0, extracted=prediction)
 
 
 def PhyX_auxeval_MC(model, line):
     log = ''
-    retry = 5
 
     gt_answer = str(line['answer'])
     prediction = line['prediction']
@@ -232,7 +263,7 @@ def PhyX_auxeval_MC(model, line):
         prediction = tmp["extracted"]
 
     # match at string level
-    if gt_answer.strip().lower() == prediction.strip().lower():
+    if normalize_answer(gt_answer) == normalize_answer(prediction):
         return dict(log="Matched at string level", res=1, extracted=prediction)
     else:
         # prediction is A/B/C/D, then labeled as unmatch
@@ -240,19 +271,22 @@ def PhyX_auxeval_MC(model, line):
             return dict(log="Unmatched at string level", res=0, extracted=prediction)
 
     prompt = build_phyx_gpt4_prompt_MC(line, prediction)
-    for i in range(retry):
-        res = model.generate(prompt, temperature=i * 0.5)
+    for i in range(JUDGE_RETRY):
+        res = model.generate(prompt, temperature=JUDGE_TEMPERATURE)
         if FAIL_MSG in res:
             log += f'Try {i}: answer and prediction are {gt_answer} and {prediction}, failed to compare.\n'
+            continue
+        judgement = parse_judgement(res)
+        if judgement is None:
+            log += f'Try {i}: unparseable judge reply {res!r}.\n'
+            continue
+        log += 'Compared at semantic level. '
+        if judgement == 1:
+            log += "Semantic equal via LLM."
         else:
-            log += 'Compared at semantic level. '
-            if "1" in res or 1 == res:
-                log += "Semantic equal via LLM."
-                return dict(log=log, res=1, extracted=prediction)
-            elif "0" in res or 0 == res:
-                log += "LLM judgement {}".format(res)
-                return dict(log=log, res=0, extracted=prediction)
-    log += 'All 5 retries failed.\n'
+            log += "LLM judgement {}".format(res)
+        return dict(log=log, res=judgement, extracted=prediction)
+    log += f'All {JUDGE_RETRY} attempts failed.\n'
     return dict(log=log, res=0, extracted=prediction)
 
 
